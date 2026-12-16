@@ -148,6 +148,64 @@ describe('studio-backend', () => {
     assert.deepEqual(JSON.parse(lastFetchCall.init.body), payload);
   });
 
+  it('proxies POST /api/gemini when frontend sends contents directly', async () => {
+    const directBody = {
+      model: 'gemini-3.8-flash',
+      contents: [{ role: 'user', parts: [{ text: 'Hallo' }] }],
+      systemInstruction: { parts: [{ text: 'You are a tutor.' }] },
+      generationConfig: { temperature: 0.3 },
+      safetySettings: [{ category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' }],
+      tools: [{ googleSearch: {} }],
+      cachedContent: 'cachedContents/abc',
+      ignoredField: 'should-not-forward'
+    };
+
+    const res = await fetch(`${baseUrl}/api/gemini`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-app-pin': PIN },
+      body: JSON.stringify(directBody)
+    });
+
+    assert.equal(res.status, 200);
+    assert.equal(
+      lastFetchCall.url,
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'
+    );
+    const forwarded = JSON.parse(lastFetchCall.init.body);
+    assert.deepEqual(forwarded, {
+      contents: directBody.contents,
+      systemInstruction: directBody.systemInstruction,
+      generationConfig: directBody.generationConfig,
+      safetySettings: directBody.safetySettings,
+      tools: directBody.tools,
+      cachedContent: directBody.cachedContent
+    });
+
+    // Supports model from query string when omitted in body.
+    const queryRes = await fetch(`${baseUrl}/api/gemini?model=gemini-3.8-flash`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-app-pin': PIN },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Hi' }] }] })
+    });
+    assert.equal(queryRes.status, 200);
+    assert.equal(
+      lastFetchCall.url,
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'
+    );
+
+    // Falls back to default model when omitted in both body and query.
+    const defaultRes = await fetch(`${baseUrl}/api/gemini`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-app-pin': PIN },
+      body: JSON.stringify({ contents: { role: 'user', parts: [{ text: 'Single object' }] } })
+    });
+    assert.equal(defaultRes.status, 200);
+    assert.equal(
+      lastFetchCall.url,
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'
+    );
+  });
+
   it('validates Gemini model name and payload', async () => {
     const badModel = await fetch(`${baseUrl}/api/gemini`, {
       method: 'POST',
@@ -156,12 +214,33 @@ describe('studio-backend', () => {
     });
     assert.equal(badModel.status, 400);
 
+    const badQueryModel = await fetch(`${baseUrl}/api/gemini?model=../files`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-app-pin': PIN },
+      body: JSON.stringify({ contents: [] })
+    });
+    assert.equal(badQueryModel.status, 400);
+
     const missingPayload = await fetch(`${baseUrl}/api/gemini`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-app-pin': PIN },
       body: JSON.stringify({ model: 'gemini-3.8-flash' })
     });
     assert.equal(missingPayload.status, 400);
+
+    const invalidPayload = await fetch(`${baseUrl}/api/gemini`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-app-pin': PIN },
+      body: JSON.stringify({ payload: 'not-an-object' })
+    });
+    assert.equal(invalidPayload.status, 400);
+
+    const invalidContents = await fetch(`${baseUrl}/api/gemini`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-app-pin': PIN },
+      body: JSON.stringify({ contents: 'not-an-object' })
+    });
+    assert.equal(invalidContents.status, 400);
   });
 
   it('forwards Gemini upstream error status/JSON and handles timeouts', async () => {

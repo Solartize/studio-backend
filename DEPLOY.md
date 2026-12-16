@@ -62,7 +62,7 @@ curl.exe -H "x-app-pin: YOUR_PIN" https://YOUR_SERVICE_URL/health
 Mọi request đều cần header `x-app-pin: <APP_PIN>`.
 
 - **`POST /api/gemini`**
-  - Body: `{ "model": "gemini-3.5-flash-lite", "payload": { ... } }` (`model` mặc định `"gemini-3.5-flash-lite"`, `payload` giữ nguyên body gửi cho `:generateContent`, hỗ trợ audio base64 tới 15 MB).
+  - Body: hỗ trợ `{ "model": "gemini-3.5-flash-lite", "payload": { ... } }` **hoặc** gửi thẳng body chuẩn Gemini REST API chứa `contents` (tùy chọn `model` trong body/query, kèm `systemInstruction`, `generationConfig`, `safetySettings`, `tools`, `cachedContent`; `model` mặc định `"gemini-3.5-flash-lite"`, hỗ trợ audio base64 tới 15 MB).
   - Trả về nguyên JSON và status code từ Google AI Studio.
 - **`GET /api/sync/:app`** (`:app` là `deutsch` hoặc `chinese`)
   - Trả về: `{ "app": "deutsch", "exists": true, "updatedAt": "2026-...", "data": { ... } }` (nếu chưa từng lưu: `exists: false, updatedAt: null, data: null`).

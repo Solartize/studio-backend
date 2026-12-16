@@ -12,6 +12,14 @@ const MODEL_NAME_REGEX = /^[a-zA-Z0-9._-]{1,100}$/;
 const PROD_ORIGIN = 'https://solartize.github.io';
 const LOCALHOST_ORIGIN_REGEX = /^http:\/\/localhost(:\d+)?$/;
 const DEFAULT_GEMINI_TIMEOUT_MS = 55_000;
+const DIRECT_GEMINI_PAYLOAD_KEYS = [
+  'contents',
+  'systemInstruction',
+  'generationConfig',
+  'safetySettings',
+  'tools',
+  'cachedContent'
+];
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -121,19 +129,45 @@ export function createApp({
       return res.status(400).json({ error: { message: 'Request body must be a JSON object.' } });
     }
 
-    const rawModel = req.body.model;
-    const model =
-      rawModel === undefined || rawModel === null || String(rawModel).trim() === ''
-        ? DEFAULT_GEMINI_MODEL
-        : String(rawModel).trim();
+    let payload;
+    let rawModel;
 
-    if (!MODEL_NAME_REGEX.test(model) || model.includes('..')) {
+    if (req.body.payload !== undefined) {
+      if (!isPlainObject(req.body.payload)) {
+        return res.status(400).json({ error: { message: '"payload" must be a JSON object.' } });
+      }
+      payload = req.body.payload;
+      rawModel = req.body.model;
+    } else if (req.body.contents !== undefined) {
+      if (typeof req.body.contents !== 'object' || req.body.contents === null) {
+        return res.status(400).json({ error: { message: '"contents" must be a JSON array or object.' } });
+      }
+      payload = {};
+      for (const key of DIRECT_GEMINI_PAYLOAD_KEYS) {
+        if (req.body[key] !== undefined) {
+          payload[key] = req.body[key];
+        }
+      }
+      const bodyModel = req.body.model;
+      const hasBodyModel = bodyModel !== undefined && bodyModel !== null && String(bodyModel).trim() !== '';
+      rawModel = hasBodyModel ? bodyModel : req.query.model;
+    } else {
+      return res.status(400).json({
+        error: { message: 'Request body must include "payload" or "contents".' }
+      });
+    }
+
+    if (rawModel !== undefined && rawModel !== null && typeof rawModel !== 'string') {
       return res.status(400).json({ error: { message: 'Invalid Gemini model name.' } });
     }
 
-    const { payload } = req.body;
-    if (!isPlainObject(payload)) {
-      return res.status(400).json({ error: { message: '"payload" must be a JSON object.' } });
+    const model =
+      rawModel === undefined || rawModel === null || rawModel.trim() === ''
+        ? DEFAULT_GEMINI_MODEL
+        : rawModel.trim();
+
+    if (!MODEL_NAME_REGEX.test(model) || model.includes('..')) {
+      return res.status(400).json({ error: { message: 'Invalid Gemini model name.' } });
     }
 
     const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`;
