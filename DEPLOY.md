@@ -64,10 +64,10 @@ Mọi request đều cần header `x-app-pin: <APP_PIN>`.
 - **`POST /api/gemini`**
   - Body: hỗ trợ `{ "model": "gemini-3.5-flash-lite", "payload": { ... } }` **hoặc** gửi thẳng body chuẩn Gemini REST API chứa `contents` (tùy chọn `model` trong body/query, kèm `systemInstruction`, `generationConfig`, `safetySettings`, `tools`, `cachedContent`; `model` mặc định `"gemini-3.5-flash-lite"`, hỗ trợ audio base64 tới 15 MB).
   - Trả về nguyên JSON và status code từ Google AI Studio.
-- **`GET /api/sync/:app`** (`:app` là `deutsch` hoặc `chinese`)
+- **`GET /api/sync/:app`** (`:app` là `deutsch`, `chinese` hoặc `stem`)
   - Trả về: `{ "app": "deutsch", "exists": true, "updatedAt": "2026-...", "data": { ... } }` (nếu chưa từng lưu: `exists: false, updatedAt: null, data: null`).
 - **`POST /api/sync/:app`**
-  - Body: gửi thẳng object dữ liệu học tập (`vocab`, `grammar`, `topics`, ... — ví dụ `App.appData` của `deutsch-studio` hoặc `{ version, exportedAt, vocab, grammar, topics, dailyStats }` của `chinese-studio`).
+  - Body: với `deutsch`/`chinese`, gửi thẳng object dữ liệu học tập (`vocab`, `grammar`, `topics`, ... — ví dụ `App.appData` của `deutsch-studio` hoặc `{ version, exportedAt, vocab, grammar, topics, dailyStats }` của `chinese-studio`). Riêng `stem` chấp nhận gửi thẳng hoặc bọc trong `{ "data": { ... } }` với các trường tiến độ (`completedChapters`, `wrongAnswers`, `savedQuestions`, `skippedQuestions`, `masteredFormulas`, `flashcardProgress`, `quizStats`).
   - Trả về: `{ "ok": true, "app": "deutsch", "updatedAt": "2026-..." }`.
   - Giới hạn mỗi document Firestore là **1 MiB** (server chặn sớm ở ~900 KiB JSON với mã `413`).
 

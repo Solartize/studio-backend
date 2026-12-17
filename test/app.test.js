@@ -291,6 +291,89 @@ describe('studio-backend', () => {
       headers: { 'x-app-pin': PIN }
     });
     assert.equal(invalid.status, 400);
+
+    const emptyStem = await fetch(`${baseUrl}/api/sync/stem`, {
+      headers: { 'x-app-pin': PIN }
+    });
+    assert.equal(emptyStem.status, 200);
+    assert.deepEqual(await emptyStem.json(), {
+      app: 'stem',
+      exists: false,
+      updatedAt: null,
+      data: null
+    });
+  });
+
+  it('saves and loads stem progress for both flat and wrapped { data } payloads', async () => {
+    const stemProgress = {
+      completedChapters: ['math-ch1'],
+      wrongAnswers: [{ questionId: 'q1', subjectId: 'math', chapterId: 'math-ch1' }],
+      savedQuestions: [{ questionId: 'q2', subjectId: 'phys', chapterId: 'phys-ch1', savedAt: '2026-12-17T00:00:00.000Z' }],
+      skippedQuestions: [],
+      masteredFormulas: ['f1'],
+      flashcardProgress: { v1: 'mastered', v2: 'review' },
+      quizStats: { correctQuestions: ['q3'], completedProcessTasks: ['t1'] }
+    };
+
+    const postFlat = await fetch(`${baseUrl}/api/sync/stem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-app-pin': PIN },
+      body: JSON.stringify(stemProgress)
+    });
+    assert.equal(postFlat.status, 200);
+    const savedFlat = await postFlat.json();
+    assert.equal(savedFlat.ok, true);
+    assert.equal(savedFlat.app, 'stem');
+    assert.ok(!Number.isNaN(Date.parse(savedFlat.updatedAt)));
+
+    const getFlat = await (await fetch(`${baseUrl}/api/sync/stem`, { headers: { 'x-app-pin': PIN } })).json();
+    assert.equal(getFlat.app, 'stem');
+    assert.equal(getFlat.exists, true);
+    assert.equal(getFlat.updatedAt, savedFlat.updatedAt);
+    assert.deepEqual(getFlat.data, { ...stemProgress, updatedAt: savedFlat.updatedAt });
+    assert.deepEqual(firestore.store.get('studio_sync/stem'), {
+      app: 'stem',
+      updatedAt: savedFlat.updatedAt,
+      data: { ...stemProgress, updatedAt: savedFlat.updatedAt }
+    });
+
+    const updatedProgress = {
+      ...stemProgress,
+      completedChapters: ['math-ch1', 'math-ch2'],
+      flashcardProgress: { v1: 'mastered' }
+    };
+    const postWrapped = await fetch(`${baseUrl}/api/sync/stem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-app-pin': PIN },
+      body: JSON.stringify({ data: updatedProgress })
+    });
+    assert.equal(postWrapped.status, 200);
+    const savedWrapped = await postWrapped.json();
+    assert.equal(savedWrapped.ok, true);
+    assert.equal(savedWrapped.app, 'stem');
+
+    const getWrapped = await (await fetch(`${baseUrl}/api/sync/stem`, { headers: { 'x-app-pin': PIN } })).json();
+    assert.deepEqual(getWrapped.data, { ...updatedProgress, updatedAt: savedWrapped.updatedAt });
+
+    const invalidStemCases = [
+      [],
+      {},
+      { vocab: [], grammar: [] },
+      { data: null },
+      { data: [] },
+      { data: {} },
+      { completedChapters: 'not-an-array' },
+      { flashcardProgress: [] },
+      { data: { quizStats: 'bad' } }
+    ];
+    for (const payload of invalidStemCases) {
+      const res = await fetch(`${baseUrl}/api/sync/stem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-app-pin': PIN },
+        body: JSON.stringify(payload)
+      });
+      assert.equal(res.status, 400, `Expected 400 for stem payload: ${JSON.stringify(payload)}`);
+    }
   });
 
   it('saves and loads deutsch and chinese payloads with server updatedAt and full replace', async () => {

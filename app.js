@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 
-export const ALLOWED_APPS = new Set(['deutsch', 'chinese']);
+export const ALLOWED_APPS = new Set(['deutsch', 'chinese', 'stem']);
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const DEFAULT_COLLECTION = 'studio_sync';
 export const MAX_SYNC_BYTES = 900 * 1024; // Margin under Firestore's 1 MiB document limit
@@ -20,6 +20,15 @@ const DIRECT_GEMINI_PAYLOAD_KEYS = [
   'tools',
   'cachedContent'
 ];
+const STEM_ARRAY_KEYS = [
+  'completedChapters',
+  'wrongAnswers',
+  'savedQuestions',
+  'skippedQuestions',
+  'masteredFormulas'
+];
+const STEM_OBJECT_KEYS = ['flashcardProgress', 'quizStats'];
+const STEM_PROGRESS_KEYS = [...STEM_ARRAY_KEYS, ...STEM_OBJECT_KEYS];
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -41,6 +50,25 @@ function validateSyncPayload(appName, body) {
   if (!isPlainObject(body)) {
     return 'Request body must be a JSON object.';
   }
+
+  if (appName === 'stem') {
+    const hasProgressKey = STEM_PROGRESS_KEYS.some((key) => body[key] !== undefined);
+    if (!hasProgressKey) {
+      return `Payload must contain at least one STEM progress field (${STEM_PROGRESS_KEYS.join(', ')}).`;
+    }
+    for (const key of STEM_ARRAY_KEYS) {
+      if (body[key] !== undefined && !Array.isArray(body[key])) {
+        return `"${key}" must be an array.`;
+      }
+    }
+    for (const key of STEM_OBJECT_KEYS) {
+      if (body[key] !== undefined && !isPlainObject(body[key])) {
+        return `"${key}" must be an object.`;
+      }
+    }
+    return null;
+  }
+
   if (!Array.isArray(body.vocab) || !Array.isArray(body.grammar)) {
     return 'Payload must contain "vocab" and "grammar" arrays.';
   }
@@ -214,7 +242,7 @@ export function createApp({
   app.get('/api/sync/:app', async (req, res, next) => {
     const appName = req.params.app;
     if (!ALLOWED_APPS.has(appName)) {
-      return res.status(400).json({ error: 'Invalid app. Expected "deutsch" or "chinese".' });
+      return res.status(400).json({ error: 'Invalid app. Expected "deutsch", "chinese", or "stem".' });
     }
 
     try {
@@ -238,10 +266,23 @@ export function createApp({
   app.post('/api/sync/:app', syncJsonParser, async (req, res, next) => {
     const appName = req.params.app;
     if (!ALLOWED_APPS.has(appName)) {
-      return res.status(400).json({ error: 'Invalid app. Expected "deutsch" or "chinese".' });
+      return res.status(400).json({ error: 'Invalid app. Expected "deutsch", "chinese", or "stem".' });
     }
 
-    const validationError = validateSyncPayload(appName, req.body);
+    let syncPayload = req.body;
+    if (appName === 'stem') {
+      if (!isPlainObject(req.body)) {
+        return res.status(400).json({ error: 'Request body must be a JSON object.' });
+      }
+      if (req.body.data !== undefined) {
+        if (!isPlainObject(req.body.data)) {
+          return res.status(400).json({ error: '"data" must be a JSON object.' });
+        }
+        syncPayload = req.body.data;
+      }
+    }
+
+    const validationError = validateSyncPayload(appName, syncPayload);
     if (validationError) {
       return res.status(400).json({ error: validationError });
     }
@@ -251,7 +292,7 @@ export function createApp({
       app: appName,
       updatedAt,
       data: {
-        ...req.body,
+        ...syncPayload,
         updatedAt
       }
     };
